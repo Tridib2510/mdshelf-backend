@@ -31,6 +31,7 @@ export type NewCheckoutSession = {
   return_url: string;
   cancel_url?: string;
   metadata?: Record<string, string>;
+  feature_flags?: { allow_discount_code?: boolean };
 };
 
 const notSetUp = () => new ApiError(503, "payments_off", "Payments are not set up yet.");

@@ -32,6 +32,9 @@ export async function startOrder(user: User): Promise<{ payment: Payment; sessio
     return_url: returnUrl,
     cancel_url: returnUrl,
     metadata: { orderId: id, userId: user.id, plan: PLAN.id },
+    // The plan is given for any payment that settles this session, whatever its amount
+    // (see applyGrant), so nobody may type in a discount code that lowers it.
+    feature_flags: { allow_discount_code: false },
   });
   if (!session.checkout_url) {
     console.error("Dodo Payments made a checkout session without a checkout_url:", session.session_id);
