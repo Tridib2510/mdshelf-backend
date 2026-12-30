@@ -1,0 +1,63 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+  runtime  = "bun"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// What a person may use. Billing is not built yet: every account starts FREE,
+/// and only the server may change this.
+enum Plan {
+  FREE
+  PAID
+}
+
+/// One row for each person who has signed in. Supabase Auth keeps the identity
+/// itself (password, Google link) in its own `auth.users` table; `id` here is
+/// the same id.
+model User {
+  id            String    @id @db.Uuid
+  email         String    @unique
+  name          String?
+  avatarUrl     String?   @map("avatar_url")
+  /// How they last signed in: "email" or "google".
+  provider      String    @default("email")
+  plan          Plan      @default(FREE)
+  /// When a PAID plan runs out. Null with PAID means it does not run out.
+  planExpiresAt DateTime? @map("plan_expires_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lastLoginAt   DateTime? @map("last_login_at") @db.Timestamptz(3)
+  payments      Payment[]
+
+  @@map("users")
+}
+
+enum PaymentStatus {
+  /// An order was made at Razorpay and nothing has been paid yet.
+  CREATED
+  PAID
+  FAILED
+  REFUNDED
+}
+
+/// One attempt to buy the plan: a Razorpay order, and the payment that settled it if one did.
+model Payment {
+  id                String        @id @default(uuid()) @db.Uuid
+  userId            String        @map("user_id") @db.Uuid
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  razorpayOrderId   String        @unique @map("razorpay_order_id")
+  razorpayPaymentId String?       @unique @map("razorpay_payment_id")
+  /// In the currency's smallest unit: paise for INR.
+  amount            Int
+  currency          String
+  status            PaymentStatus @default(CREATED)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  paidAt            DateTime?     @map("paid_at") @db.Timestamptz(3)
+
+  @@index([userId])
+  @@map("payments")
+}
