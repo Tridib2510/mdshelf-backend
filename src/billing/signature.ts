@@ -1,22 +1,43 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-/** Whether `signature` is the hex HMAC-SHA256 of `message` under `secret`, compared in constant time. */
-function signedBy(message: string, signature: string, secret: string): boolean {
-  if (!secret || !/^[0-9a-f]{64}$/i.test(signature)) return false;
-  const expected = createHmac("sha256", secret).update(message).digest();
-  return timingSafeEqual(expected, Buffer.from(signature, "hex"));
+const FIVE_MINUTES = 5 * 60;
+
+export type WebhookHeaders = { id?: string; timestamp?: string; signature?: string };
+
+/** Dodo's webhook secret is `whsec_` followed by a base64 signing key. */
+function signingKey(secret: string): Buffer | null {
+  const raw = secret.startsWith("whsec_") ? secret.slice("whsec_".length) : secret;
+  if (!raw) return null;
+  const key = Buffer.from(raw, "base64");
+  return key.length ? key : null;
 }
 
 /**
- * What Razorpay Checkout hands the browser after a payment. It is signed with
- * the key secret, which only this server and Razorpay hold, so a browser cannot
- * make one up.
+ * Dodo Payments signs webhooks as Standard Webhooks does: HMAC-SHA256, base64,
+ * over `{webhook-id}.{webhook-timestamp}.{body}` with the base64-decoded secret.
+ * The signature header may hold several `v1,<signature>` values; any one may
+ * match. Old timestamps are refused so a captured webhook cannot be replayed.
  */
-export const checkoutSigned = (orderId: string, paymentId: string, signature: string, keySecret: string) =>
-  signedBy(`${orderId}|${paymentId}`, signature, keySecret);
-
-/** A webhook is signed over its body exactly as it was sent, so pass the raw text and not a parsed copy. */
-export const webhookSigned = (rawBody: string, signature: string, webhookSecret: string) => signedBy(rawBody, signature, webhookSecret);
+export function webhookSigned(rawBody: string, headers: WebhookHeaders, secret: string, nowMs: number = Date.now()): boolean {
+  const { id, timestamp, signature } = headers;
+  if (!secret || !id || !timestamp || !signature) return false;
+  if (!/^\d+$/.test(timestamp)) return false;
+  if (Math.abs(nowMs / 1000 - Number(timestamp)) > FIVE_MINUTES) return false;
+  const key = signingKey(secret);
+  if (!key) return false;
+  const expected = Buffer.from(createHmac("sha256", key).update(`${id}.${timestamp}.${rawBody}`).digest("base64"));
+  for (const part of signature.split(" ")) {
+    const [version, sig] = part.split(",", 2);
+    if (version !== "v1" || !sig) continue;
+    const got = Buffer.from(sig);
+    if (got.length === expected.length && timingSafeEqual(got, expected)) return true;
+  }
+  return false;
+}
 
 /** For tests, and for nothing else here. */
-export const sign = (message: string, secret: string) => createHmac("sha256", secret).update(message).digest("hex");
+export const signWebhook = (id: string, timestamp: string, body: string, secret: string): string => {
+  const key = signingKey(secret);
+  if (!key) throw new Error("The webhook secret is not valid base64.");
+  return `v1,${createHmac("sha256", key).update(`${id}.${timestamp}.${body}`).digest("base64")}`;
+};

@@ -32,12 +32,14 @@ services:
       - key: FRONTEND_URL
         sync: false
 
-      # Razorpay: Account & Settings > API Keys, and the secret chosen for the webhook.
-      - key: RAZORPAY_KEY_ID
+      # Dodo Payments: Developer > API Keys, the optional product id, the webhook signing secret, and the return URL.
+      - key: DODO_PAYMENTS_API_KEY
         sync: false
-      - key: RAZORPAY_KEY_SECRET
+      - key: DODO_PAYMENTS_PRODUCT_ID
         sync: false
-      - key: RAZORPAY_WEBHOOK_SECRET
+      - key: DODO_PAYMENTS_WEBHOOK_KEY
+        sync: false
+      - key: DODO_RETURN_URL
         sync: false
 
       # Not listed on purpose: PORT is set by Render, and PUBLIC_URL falls back to
