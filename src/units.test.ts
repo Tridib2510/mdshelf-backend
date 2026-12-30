@@ -4,7 +4,7 @@ import { fromSupabase } from "./errors.ts";
 import { bearer } from "./bearer.ts";
 import { isPaid } from "./plan.ts";
 import { PLAN } from "./billing/plan.ts";
-import { checkoutSigned, sign, webhookSigned } from "./billing/signature.ts";
+import { signWebhook, webhookSigned } from "./billing/signature.ts";
 import { loginBody, signupBody, verifyBody } from "./schemas.ts";
 
 const NOW = new Date("2027-01-01T00:00:00Z");
@@ -55,18 +55,37 @@ describe("parseConfig", () => {
   });
 });
 
-describe("Razorpay settings", () => {
+describe("Dodo Payments settings", () => {
   const good = { SUPABASE_URL: "https://abc.supabase.co", SUPABASE_ANON_KEY: "anon", DATABASE_URL: "postgresql://u:p@host:6543/postgres" };
-  test("payments are off without keys", () => {
-    expect(parseConfig(good).razorpay).toBeNull();
+  test("payments are off without a key", () => {
+    expect(parseConfig(good).dodo).toBeNull();
   });
-  test("test and live keys are told apart, and the webhook secret may come later", () => {
-    expect(parseConfig({ ...good, RAZORPAY_KEY_ID: "rzp_test_abc", RAZORPAY_KEY_SECRET: "s" }).razorpay).toEqual({ keyId: "rzp_test_abc", keySecret: "s", webhookSecret: null, live: false });
-    expect(parseConfig({ ...good, RAZORPAY_KEY_ID: "rzp_live_abc", RAZORPAY_KEY_SECRET: "s", RAZORPAY_WEBHOOK_SECRET: "w" }).razorpay).toMatchObject({ live: true, webhookSecret: "w" });
+  test("test and live keys are told apart, and the rest may come later", () => {
+    expect(parseConfig({ ...good, DODO_PAYMENTS_API_KEY: "dodo_test_abc" }).dodo).toEqual({
+      apiKey: "dodo_test_abc",
+      webhookKey: null,
+      productId: null,
+      returnUrl: "http://localhost:3000/",
+      live: false,
+    });
+    expect(
+      parseConfig({
+        ...good,
+        DODO_PAYMENTS_API_KEY: "dodo_live_abc",
+        DODO_PAYMENTS_WEBHOOK_KEY: "whsec_w",
+        DODO_PAYMENTS_PRODUCT_ID: "pdt_abc123",
+        DODO_RETURN_URL: "https://mdshelf.example/thanks",
+      }).dodo,
+    ).toMatchObject({ live: true, webhookKey: "whsec_w", productId: "pdt_abc123", returnUrl: "https://mdshelf.example/thanks" });
   });
-  test("half a pair of keys, or a key that is not one, stops the start", () => {
-    expect(() => parseConfig({ ...good, RAZORPAY_KEY_ID: "rzp_test_abc" })).toThrow(/both RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET/);
-    expect(() => parseConfig({ ...good, RAZORPAY_KEY_ID: "abc", RAZORPAY_KEY_SECRET: "s" })).toThrow(/rzp_test_ or rzp_live_/);
+  test("the return URL falls back to the website's address", () => {
+    const c = parseConfig({ ...good, FRONTEND_URL: "https://mdshelf.netlify.app/", DODO_PAYMENTS_API_KEY: "dodo_test_abc" });
+    expect(c.dodo?.returnUrl).toBe("https://mdshelf.netlify.app/");
+  });
+  test("a key, product or return URL that is not one stops the start", () => {
+    expect(() => parseConfig({ ...good, DODO_PAYMENTS_API_KEY: "abc" })).toThrow(/dodo_test_ or dodo_live_/);
+    expect(() => parseConfig({ ...good, DODO_PAYMENTS_API_KEY: "dodo_test_abc", DODO_PAYMENTS_PRODUCT_ID: "abc" })).toThrow(/pdt_/);
+    expect(() => parseConfig({ ...good, DODO_PAYMENTS_API_KEY: "dodo_test_abc", DODO_RETURN_URL: "localhost" })).toThrow(/full address/);
   });
 });
 
@@ -77,34 +96,40 @@ describe("the plan", () => {
   });
 });
 
-describe("Razorpay signatures", () => {
-  const secret = "key-secret";
-  const good = sign("order_A1|pay_B2", secret);
-  test("a checkout result signed with the key secret passes", () => {
-    expect(checkoutSigned("order_A1", "pay_B2", good, secret)).toBe(true);
-    expect(checkoutSigned("order_A1", "pay_B2", good.toUpperCase(), secret)).toBe(true);
+describe("Dodo Payments webhook signatures", () => {
+  const secret = `whsec_${Buffer.from("test-signing-key").toString("base64")}`;
+  const otherSecret = `whsec_${Buffer.from("other-key").toString("base64")}`;
+  const id = "msg_1";
+  const timestamp = "1800000000";
+  const nowMs = Number(timestamp) * 1000;
+  const body = '{"type":"payment.succeeded","data":{}}';
+  const good = signWebhook(id, timestamp, body, secret);
+  const headers = { id, timestamp, signature: good };
+
+  test("a webhook signed with the secret passes, and other signatures in the header are allowed", () => {
+    expect(webhookSigned(body, headers, secret, nowMs)).toBe(true);
+    const other = signWebhook(id, timestamp, body, otherSecret);
+    expect(webhookSigned(body, { ...headers, signature: `${other} ${good}` }, secret, nowMs)).toBe(true);
   });
-  test("another order, another payment, another secret or a damaged signature fails", () => {
-    expect(checkoutSigned("order_ZZ", "pay_B2", good, secret)).toBe(false);
-    expect(checkoutSigned("order_A1", "pay_ZZ", good, secret)).toBe(false);
-    expect(checkoutSigned("order_A1", "pay_B2", good, "other")).toBe(false);
-    expect(checkoutSigned("order_A1", "pay_B2", good.slice(0, -1) + (good.endsWith("0") ? "1" : "0"), secret)).toBe(false);
-    expect(checkoutSigned("order_A1", "pay_B2", "", secret)).toBe(false);
-    expect(checkoutSigned("order_A1", "pay_B2", "not-hex", secret)).toBe(false);
-    expect(checkoutSigned("order_A1", "pay_B2", good, "")).toBe(false);
+  test("a changed body, another secret, a stale timestamp or a damaged header fails", () => {
+    const damaged = good.slice(0, -1) + (good.endsWith("A") ? "B" : "A");
+    expect(webhookSigned(body.replace("succeeded", "failed"), headers, secret, nowMs)).toBe(false);
+    expect(webhookSigned(`${body} `, headers, secret, nowMs)).toBe(false);
+    expect(webhookSigned(body, headers, otherSecret, nowMs)).toBe(false);
+    expect(webhookSigned(body, headers, secret, nowMs + 6 * 60 * 1000)).toBe(false);
+    expect(webhookSigned(body, { ...headers, id: "msg_2" }, secret, nowMs)).toBe(false);
+    expect(webhookSigned(body, { ...headers, timestamp: "not-a-time" }, secret, nowMs)).toBe(false);
+    expect(webhookSigned(body, { ...headers, signature: `v2,${good.slice(3)}` }, secret, nowMs)).toBe(false);
+    expect(webhookSigned(body, { ...headers, signature: damaged }, secret, nowMs)).toBe(false);
+    expect(webhookSigned(body, { ...headers, signature: "" }, secret, nowMs)).toBe(false);
+    expect(webhookSigned(body, headers, "", nowMs)).toBe(false);
+    expect(webhookSigned(body, headers, "whsec_!!!", nowMs)).toBe(false);
   });
-  test("a webhook is checked against its body exactly as sent", () => {
-    const body = '{"event":"payment.captured","payload":{}}';
-    const sig = sign(body, "hook-secret");
-    expect(webhookSigned(body, sig, "hook-secret")).toBe(true);
-    expect(webhookSigned(body.replace("captured", "failed"), sig, "hook-secret")).toBe(false);
-    expect(webhookSigned(`${body} `, sig, "hook-secret")).toBe(false);
-    expect(webhookSigned(body, sig, "key-secret")).toBe(false);
-  });
-  test("the checkout result must look like Razorpay's", () => {
-    expect(verifyBody.safeParse({ razorpay_order_id: "order_A1", razorpay_payment_id: "pay_B2", razorpay_signature: good }).success).toBe(true);
-    expect(verifyBody.safeParse({ razorpay_order_id: "A1", razorpay_payment_id: "pay_B2", razorpay_signature: good }).success).toBe(false);
-    expect(verifyBody.safeParse({ razorpay_order_id: "order_A1", razorpay_payment_id: "pay_B2" }).success).toBe(false);
+  test("the checkout return must look like Dodo's", () => {
+    expect(verifyBody.safeParse({ payment_id: "pay_A1b2C3" }).success).toBe(true);
+    expect(verifyBody.safeParse({ payment_id: "A1b2C3" }).success).toBe(false);
+    expect(verifyBody.safeParse({ razorpay_payment_id: "pay_A1b2C3" }).success).toBe(false);
+    expect(verifyBody.safeParse({}).success).toBe(false);
   });
 });
 

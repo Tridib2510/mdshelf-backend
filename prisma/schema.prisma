@@ -8,8 +8,8 @@ datasource db {
   provider = "postgresql"
 }
 
-/// What a person may use. Billing is not built yet: every account starts FREE,
-/// and only the server may change this.
+/// What a person may use. Every account starts FREE, and only the server may
+/// change this after a payment has been confirmed with Dodo Payments.
 enum Plan {
   FREE
   PAID
@@ -37,26 +37,26 @@ model User {
 }
 
 enum PaymentStatus {
-  /// An order was made at Razorpay and nothing has been paid yet.
+  /// A checkout session was made at Dodo Payments and nothing has been paid yet.
   CREATED
   PAID
   FAILED
   REFUNDED
 }
 
-/// One attempt to buy the plan: a Razorpay order, and the payment that settled it if one did.
+/// One attempt to buy the plan: a Dodo Payments checkout session, and the payment that settled it if one did.
 model Payment {
-  id                String        @id @default(uuid()) @db.Uuid
-  userId            String        @map("user_id") @db.Uuid
-  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  razorpayOrderId   String        @unique @map("razorpay_order_id")
-  razorpayPaymentId String?       @unique @map("razorpay_payment_id")
+  id            String        @id @default(uuid()) @db.Uuid
+  userId        String        @map("user_id") @db.Uuid
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dodoSessionId String        @unique @map("dodo_session_id")
+  dodoPaymentId String?       @unique @map("dodo_payment_id")
   /// In the currency's smallest unit: paise for INR.
-  amount            Int
-  currency          String
-  status            PaymentStatus @default(CREATED)
-  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  paidAt            DateTime?     @map("paid_at") @db.Timestamptz(3)
+  amount        Int
+  currency      String
+  status        PaymentStatus @default(CREATED)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  paidAt        DateTime?     @map("paid_at") @db.Timestamptz(3)
 
   @@index([userId])
   @@map("payments")

@@ -21,11 +21,9 @@ export const loginBody = z.object({
   password: z.string({ error: "Enter your password." }).min(1, "Enter your password.").max(72, "That password is too long."),
 });
 
-/** What Razorpay Checkout returns to the page after a payment, under Razorpay's own names. */
+/** What Dodo Payments adds to the return URL after a payment. */
 export const verifyBody = z.object({
-  razorpay_order_id: z.string().regex(/^order_[A-Za-z0-9]+$/),
-  razorpay_payment_id: z.string().regex(/^pay_[A-Za-z0-9]+$/),
-  razorpay_signature: z.string().regex(/^[0-9a-f]{64}$/i),
+  payment_id: z.string().regex(/^pay_[A-Za-z0-9_]+$/),
 });
 
 export const refreshBody = z.object({

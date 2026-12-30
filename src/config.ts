@@ -14,10 +14,17 @@ const schema = z.object({
   // Set by Render to the service's own https address.
   RENDER_EXTERNAL_URL: z.string().optional(),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
-  // Payments are optional: without these, signing in works and the billing routes say that payments are not set up.
-  RAZORPAY_KEY_ID: z.string().regex(/^rzp_(test|live)_/, "RAZORPAY_KEY_ID must start with rzp_test_ or rzp_live_.").optional(),
-  RAZORPAY_KEY_SECRET: z.string().optional(),
-  RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+  // Payments are optional: without a key, signing in works and the billing routes say that payments are not set up.
+  DODO_PAYMENTS_API_KEY: z
+    .string()
+    .regex(/^dodo_(test|live)_/, "DODO_PAYMENTS_API_KEY must start with dodo_test_ or dodo_live_.")
+    .optional(),
+  DODO_PAYMENTS_WEBHOOK_KEY: z.string().optional(),
+  DODO_PAYMENTS_PRODUCT_ID: z
+    .string()
+    .regex(/^pdt_[A-Za-z0-9]+$/, "DODO_PAYMENTS_PRODUCT_ID must start with pdt_.")
+    .optional(),
+  DODO_RETURN_URL: z.string().url("DODO_RETURN_URL must be a full address, such as https://example.com/thanks.").optional(),
 });
 
 export type Config = {
@@ -31,8 +38,16 @@ export type Config = {
   /** This server's own address, as a browser reaches it. */
   publicUrl: string;
   port: number;
-  /** Null until both Razorpay keys are set. `webhookSecret` may come later still. */
-  razorpay: { keyId: string; keySecret: string; webhookSecret: string | null; live: boolean } | null;
+  /** Null until a Dodo Payments API key is set. `webhookKey` may come later still. */
+  dodo: {
+    apiKey: string;
+    webhookKey: string | null;
+    /** The Dodo product for the plan; null means find or make one on the first order. */
+    productId: string | null;
+    /** Where Dodo sends the browser back after checkout. */
+    returnUrl: string;
+    live: boolean;
+  } | null;
 };
 
 /** Read the settings from the environment, or throw one Error that names everything that is wrong. */
@@ -50,19 +65,22 @@ export function parseConfig(source: Record<string, string | undefined>): Config 
   for (const origin of [...frontendOrigins, ...(publicUrl ? [publicUrl] : [])]) {
     if (!URL.canParse(origin)) throw new Error(`The backend cannot start. "${origin}" in .env is not a full address.`);
   }
-  if (Boolean(e.RAZORPAY_KEY_ID) !== Boolean(e.RAZORPAY_KEY_SECRET)) {
-    throw new Error("The backend cannot start. Check .env: set both RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET, or neither.");
-  }
+  const frontendUrl = frontendOrigins[0] ?? "http://localhost:3000";
   return {
-    razorpay:
-      e.RAZORPAY_KEY_ID && e.RAZORPAY_KEY_SECRET
-        ? { keyId: e.RAZORPAY_KEY_ID, keySecret: e.RAZORPAY_KEY_SECRET, webhookSecret: e.RAZORPAY_WEBHOOK_SECRET ?? null, live: e.RAZORPAY_KEY_ID.startsWith("rzp_live_") }
-        : null,
+    dodo: e.DODO_PAYMENTS_API_KEY
+      ? {
+          apiKey: e.DODO_PAYMENTS_API_KEY,
+          webhookKey: e.DODO_PAYMENTS_WEBHOOK_KEY ?? null,
+          productId: e.DODO_PAYMENTS_PRODUCT_ID ?? null,
+          returnUrl: e.DODO_RETURN_URL ?? `${frontendUrl}/`,
+          live: e.DODO_PAYMENTS_API_KEY.startsWith("dodo_live_"),
+        }
+      : null,
     supabaseUrl: e.SUPABASE_URL,
     supabaseAnonKey: e.SUPABASE_ANON_KEY,
     databaseUrl: e.DATABASE_URL,
     frontendOrigins,
-    frontendUrl: frontendOrigins[0] ?? "http://localhost:3000",
+    frontendUrl,
     publicUrl: trimSlash(publicUrl ?? `http://localhost:${e.PORT}`),
     port: e.PORT,
   };
