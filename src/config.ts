@@ -11,6 +11,8 @@ const schema = z.object({
     .regex(/^postgres(ql)?:\/\//, "DATABASE_URL must start with postgresql://."),
   FRONTEND_URL: z.string().default("http://localhost:3000"),
   PUBLIC_URL: z.string().optional(),
+  // Set by Render to the service's own https address.
+  RENDER_EXTERNAL_URL: z.string().optional(),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   // Payments are optional: without these, signing in works and the billing routes say that payments are not set up.
   RAZORPAY_KEY_ID: z.string().regex(/^rzp_(test|live)_/, "RAZORPAY_KEY_ID must start with rzp_test_ or rzp_live_.").optional(),
@@ -44,7 +46,8 @@ export function parseConfig(source: Record<string, string | undefined>): Config 
   }
   const e = parsed.data;
   const frontendOrigins = e.FRONTEND_URL.split(",").map((s) => trimSlash(s.trim())).filter(Boolean);
-  for (const origin of [...frontendOrigins, ...(e.PUBLIC_URL ? [e.PUBLIC_URL] : [])]) {
+  const publicUrl = e.PUBLIC_URL ?? e.RENDER_EXTERNAL_URL;
+  for (const origin of [...frontendOrigins, ...(publicUrl ? [publicUrl] : [])]) {
     if (!URL.canParse(origin)) throw new Error(`The backend cannot start. "${origin}" in .env is not a full address.`);
   }
   if (Boolean(e.RAZORPAY_KEY_ID) !== Boolean(e.RAZORPAY_KEY_SECRET)) {
@@ -60,7 +63,7 @@ export function parseConfig(source: Record<string, string | undefined>): Config 
     databaseUrl: e.DATABASE_URL,
     frontendOrigins,
     frontendUrl: frontendOrigins[0] ?? "http://localhost:3000",
-    publicUrl: trimSlash(e.PUBLIC_URL ?? `http://localhost:${e.PORT}`),
+    publicUrl: trimSlash(publicUrl ?? `http://localhost:${e.PORT}`),
     port: e.PORT,
   };
 }

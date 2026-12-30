@@ -38,6 +38,10 @@ describe("parseConfig", () => {
     expect(c.frontendUrl).toBe("http://localhost:3000");
     expect(c.publicUrl).toBe("http://localhost:4000");
   });
+  test("on Render its own address is the one Render gives, unless PUBLIC_URL says otherwise", () => {
+    expect(parseConfig({ ...good, PORT: "10000", RENDER_EXTERNAL_URL: "https://x.onrender.com" }).publicUrl).toBe("https://x.onrender.com");
+    expect(parseConfig({ ...good, RENDER_EXTERNAL_URL: "https://x.onrender.com", PUBLIC_URL: "https://api.example.com/" }).publicUrl).toBe("https://api.example.com");
+  });
   test("takes several website origins and sends people back to the first", () => {
     const c = parseConfig({ ...good, FRONTEND_URL: "https://mdshelf.netlify.app/, http://localhost:3000" });
     expect(c.frontendOrigins).toEqual(["https://mdshelf.netlify.app", "http://localhost:3000"]);

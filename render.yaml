@@ -1,0 +1,44 @@
+# Render Blueprint: one web service, built and run with Bun.
+# Dashboard > New > Blueprint > pick this repository. Render asks once for every value marked `sync: false`.
+services:
+  - type: web
+    name: mdshelf-backend
+    # Render's Node runtime includes Bun when the repository has a bun.lock.
+    runtime: node
+    plan: free
+    # Close to the Supabase database (eu-central-1).
+    region: frankfurt
+    buildCommand: bun install && bunx prisma generate && bun run db:deploy
+    startCommand: bun run start
+    healthCheckPath: /health
+    envVars:
+      - key: BUN_VERSION
+        value: "1.4.5"
+
+      # Supabase: Project Settings > API.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+
+      # Supabase: Connect > ORMs > Prisma. Use the pooler host for both; Render cannot reach the IPv6-only direct host.
+      # In the password write @ as %40.
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+
+      # The website's address, for example https://mdshelf.netlify.app. Several may be given, separated by commas.
+      - key: FRONTEND_URL
+        sync: false
+
+      # Razorpay: Account & Settings > API Keys, and the secret chosen for the webhook.
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+
+      # Not listed on purpose: PORT is set by Render, and PUBLIC_URL falls back to
+      # Render's own RENDER_EXTERNAL_URL. Set PUBLIC_URL only for a custom domain.

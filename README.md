@@ -48,17 +48,18 @@ You need Bun 1.2 or newer and a Supabase project.
 
 ## Put it on a host
 
-The service is one long-running process. On Render or a similar host:
+The service is one long-running process. `render.yaml` describes it for [Render](https://render.com/): in the dashboard choose New, Blueprint, pick this repository, and fill in the values it asks for. On another host, the same three things apply:
 
 | | |
 | --- | --- |
-| Build | `bun install && bun run db:deploy` |
+| Build | `bun install && bunx prisma generate && bun run db:deploy` |
 | Start | `bun run start` |
 | Health check | `/health` |
 
 Set every name from `.env.example` as an environment variable on the host; there is no `.env` file there. `PORT` is usually given by the host. Then:
 
-- `PUBLIC_URL` is the service's own public address, and `FRONTEND_URL` the website's.
+- `PUBLIC_URL` is the service's own public address, and `FRONTEND_URL` the website's. On Render `PUBLIC_URL` may be left out: the address Render assigns is used.
+- A free Render instance sleeps after 15 minutes without requests and takes up to a minute to wake. The first sign-in after a quiet spell is slow, and a Razorpay webhook that arrives while it sleeps may time out and be retried. Use a paid instance once real payments matter.
 - Build the website with `NEXT_PUBLIC_API_URL` set to that same public address.
 - Add `PUBLIC_URL/auth/callback` and `FRONTEND_URL/auth/callback/` to Supabase's redirect URLs, and point the Razorpay webhook at `PUBLIC_URL/billing/webhook`.
 - If the host cannot reach `db.<project>.supabase.co` (it is IPv6 only), use the pooler host for `DIRECT_URL` too, on port 5432.
